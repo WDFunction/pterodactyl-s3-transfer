@@ -63,11 +63,11 @@ The SDK comes from a Panel source checkout, so clone this repository into the `e
 directory of a Panel 2.0 checkout:
 
 ```bash
-cd panel && npm ci
+cd panel && npm ci && npm run sdk:testing
 git clone git@github.com:WDFunction/pterodactyl-s3-transfer.git extensions/s3-transfer
 cd extensions/s3-transfer
 npm install
-npm run typecheck && npm run build
+npm run typecheck && npm test && npm run build
 cd ../..
 php artisan p:extension:doctor extensions/s3-transfer
 php artisan p:extension:pack extensions/s3-transfer --output=s3-transfer.pteroext

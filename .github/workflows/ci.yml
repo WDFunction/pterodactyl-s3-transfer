@@ -36,6 +36,7 @@ jobs:
         working-directory: panel
         run: |
           npm ci
+          npm run sdk:testing
           composer install --no-interaction --no-progress --no-scripts
           cp .env.example .env
           php artisan key:generate --force
