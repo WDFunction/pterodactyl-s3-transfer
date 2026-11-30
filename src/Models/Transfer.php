@@ -5,6 +5,7 @@ namespace S3Transfer\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Pterodactyl\Models\Server;
+use Pterodactyl\Models\User;
 
 /**
  * @property int $id
@@ -21,6 +22,7 @@ use Pterodactyl\Models\Server;
  * @property string|null $error
  * @property \Illuminate\Support\Carbon|null $completed_at
  * @property Server $server
+ * @property User $user
  */
 class Transfer extends Model
 {
@@ -47,6 +49,11 @@ class Transfer extends Model
     public function server(): BelongsTo
     {
         return $this->belongsTo(Server::class);
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 
     public function isFinished(): bool

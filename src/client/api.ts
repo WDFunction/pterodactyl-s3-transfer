@@ -15,6 +15,15 @@ export type UploadTarget =
     | { transfer_id: string; upload_url: string }
     | { transfer_id: string; part_size: number; part_count: number };
 
+export interface DownloadRecord {
+    transfer_id: string;
+    file: string;
+    size: number | null;
+    username: string | null;
+    completed_at: string | null;
+    download_url: string;
+}
+
 const base = (uuid: string) => `/api/client/servers/${uuid}/extensions/s3-transfer`;
 
 const POLL_INTERVAL = 2000;
@@ -43,6 +52,12 @@ export async function completeUpload(uuid: string, transferId: string): Promise<
 export async function requestDownload(uuid: string, file: string): Promise<TransferStatus> {
     const { data } = await http.post(`${base(uuid)}/download`, { file });
     return data;
+}
+
+/** The server's latest finished 360 高速下载 transfers, newest first. */
+export async function listDownloads(uuid: string): Promise<DownloadRecord[]> {
+    const { data } = await http.get(`${base(uuid)}/downloads`);
+    return data.data;
 }
 
 export async function getTransfer(uuid: string, transferId: string): Promise<TransferStatus> {

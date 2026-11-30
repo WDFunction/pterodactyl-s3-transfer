@@ -10,6 +10,7 @@ import {
 } from '@pterodactyl/sdk';
 import { abortUpload, completeUpload, createUpload, putToS3, waitForTransfer } from './api';
 import { iconUrl, isEnabled } from './config';
+import S3DownloadHistory from './S3DownloadHistory';
 import { uploadMultipart } from './multipart';
 
 interface Upload {
@@ -31,8 +32,9 @@ export default function S3UploadToolbar({ data }: { data: FileManagerSlotData })
     const input = useRef<HTMLInputElement>(null);
     const [uploads, setUploads] = useState<Upload[]>([]);
     const canCreate = useServerPermission('file.create');
+    const canRead = useServerPermission('file.read-content');
 
-    if (!isEnabled() || !canCreate) {
+    if (!isEnabled() || (!canCreate && !canRead)) {
         return null;
     }
 
@@ -109,11 +111,14 @@ export default function S3UploadToolbar({ data }: { data: FileManagerSlotData })
                     event.currentTarget.value = '';
                 }}
             />
-            <div className={'st:flex st:justify-end'}>
-                <Button onClick={() => input.current?.click()}>
-                    {icon && <img src={icon} alt={'S3'} className={'st:mr-2 st:h-5 st:w-5'} />}
-                    极速上传
-                </Button>
+            <div className={'st:flex st:justify-end st:gap-2'}>
+                {canRead && <S3DownloadHistory uuid={uuid} />}
+                {canCreate && (
+                    <Button onClick={() => input.current?.click()}>
+                        {icon && <img src={icon} alt={'S3'} className={'st:mr-2 st:h-5 st:w-5'} />}
+                        极速上传
+                    </Button>
+                )}
             </div>
             {uploads.map((upload) => (
                 <div key={upload.id} className={'st:flex st:items-center st:gap-3 st:text-sm'}>

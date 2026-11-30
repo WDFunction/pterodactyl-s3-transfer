@@ -31,6 +31,8 @@ prepares a download.
 
 - File manager toolbar slot: an **极速上传** button, plus progress for each upload.
 - File row / right-click menu: **360 高速下载**.
+- File manager toolbar slot: a **下载记录** button that opens the server's latest 50 finished
+  downloads, with their links.
 
 Both appear only when the extension is enabled in settings, and only to users with the
 `file.create` (upload) or `file.read-content` (download) permission.
@@ -94,4 +96,5 @@ All routes live under `/api/client/servers/{server}/extensions/s3-transfer`:
 | `POST` | `/upload/{transfer}/abort` | `file.create` |
 | `POST` | `/upload/{transfer}/complete` | `file.create` |
 | `POST` | `/download` (`file`) | `file.read-content` |
+| `GET` | `/downloads` (latest 50 finished downloads) | `file.read-content` |
 | `GET` | `/transfers/{transfer}` | depends on direction |

@@ -150,6 +150,35 @@ class TransferController
         return new JsonResponse($this->present($model));
     }
 
+    /**
+     * The server's latest finished 360 高速下载 transfers, with their links.
+     */
+    public function downloads(Request $request, Server $server): JsonResponse
+    {
+        abort_unless($request->user()->can('file.read-content', $server), 403, 'You do not have permission to download files.');
+        $this->ensureEnabled();
+
+        $transfers = Transfer::query()
+            ->with('user:id,username')
+            ->where('server_id', $server->id)
+            ->where('direction', Transfer::DIRECTION_DOWNLOAD)
+            ->where('status', Transfer::STATUS_COMPLETED)
+            ->latest('completed_at')
+            ->limit(50)
+            ->get();
+
+        return new JsonResponse([
+            'data' => $transfers->map(fn (Transfer $transfer) => [
+                'transfer_id' => $transfer->uuid,
+                'file' => $transfer->file_path,
+                'size' => $transfer->size,
+                'username' => $transfer->user?->username,
+                'completed_at' => $transfer->completed_at?->toIso8601String(),
+                'download_url' => $this->service->publicUrl($transfer->s3_key),
+            ]),
+        ]);
+    }
+
     public function status(Request $request, Server $server, string $transfer): JsonResponse
     {
         $model = Transfer::query()
