@@ -22,7 +22,10 @@ class S3TransferProvider extends ExtensionProvider
         // `daemon` middleware group, which authenticates the node token.
         Route::middleware(['daemon', EnsureExtensionIsAvailable::class.':'.$this->id()])
             ->prefix('/api/remote')
-            ->post('/file-transfers/{transfer}', [RemoteTransferController::class, 'update']);
+            ->group(function () {
+                Route::post('/file-transfers/{transfer}', [RemoteTransferController::class, 'update']);
+                Route::post('/file-transfers/{transfer}/progress', [RemoteTransferController::class, 'progress']);
+            });
 
         $this->registerSettings(new ExtensionSettingsDefinition($this->settings(), [
             ExtensionSettingDefinition::make('enabled', 'enabled', false, ['boolean'])

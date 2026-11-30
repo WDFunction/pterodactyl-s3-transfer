@@ -8,8 +8,9 @@ import {
     useServerPermission,
     type FileManagerSlotData,
 } from '@pterodactyl/sdk';
-import { completeUpload, createUpload, putToS3, waitForTransfer } from './api';
+import { abortUpload, completeUpload, createUpload, putToS3, waitForTransfer } from './api';
 import { iconUrl, isEnabled } from './config';
+import { uploadMultipart } from './multipart';
 
 interface Upload {
     id: number;
@@ -51,13 +52,28 @@ export default function S3UploadToolbar({ data }: { data: FileManagerSlotData })
         };
         setUploads((list) => [...list, upload]);
 
+        let pending: string | null = null;
         try {
-            const { transfer_id, upload_url } = await createUpload(uuid, file.name, directory);
-            await putToS3(upload_url, file, upload.controller.signal, (loaded) => patch(upload.id, { loaded }));
-            patch(upload.id, { stage: 'processing', loaded: file.size });
-            await waitForTransfer(uuid, await completeUpload(uuid, transfer_id));
+            const target = await createUpload(uuid, file.name, directory, file.size);
+            pending = target.transfer_id;
+            if ('upload_url' in target) {
+                await putToS3(target.upload_url, file, upload.controller.signal);
+            } else {
+                await uploadMultipart(uuid, target, file, upload.controller.signal, (loaded) =>
+                    patch(upload.id, { loaded }),
+                );
+            }
+            pending = null;
+            patch(upload.id, { stage: 'processing', loaded: 0 });
+            await waitForTransfer(uuid, await completeUpload(uuid, target.transfer_id), (transfer) =>
+                patch(upload.id, { loaded: transfer.transferred ?? 0 }),
+            );
             await data.refresh();
         } catch (error) {
+            if (pending) {
+                // Drops any parts already in the bucket.
+                abortUpload(uuid, pending).catch(() => undefined);
+            }
             if (!(error instanceof DOMException && error.name === 'AbortError')) {
                 toast.error(`${file.name}: ${errorMessage(error)}`);
             }
@@ -107,10 +123,9 @@ export default function S3UploadToolbar({ data }: { data: FileManagerSlotData })
                         label={upload.name}
                         value={upload.total > 0 ? Math.round((upload.loaded / upload.total) * 100) : null}
                     />
-                    <span className={'st:w-40 st:text-right st:text-muted-foreground'}>
-                        {upload.stage === 'processing'
-                            ? '服务器接收中…'
-                            : `${bytesToString(upload.loaded)} / ${bytesToString(upload.total)}`}
+                    <span className={'st:w-56 st:text-right st:text-muted-foreground'}>
+                        {upload.stage === 'processing' && '服务器接收中 '}
+                        {`${bytesToString(upload.loaded)} / ${bytesToString(upload.total)}`}
                     </span>
                     {upload.stage === 'uploading' && (
                         <Button size={'xsmall'} color={'grey'} isSecondary onClick={() => upload.controller.abort()}>

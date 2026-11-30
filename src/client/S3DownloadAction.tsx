@@ -1,5 +1,12 @@
 import { CloudDownload } from 'lucide-react';
-import { DropdownMenuItem, httpErrorToHuman, toast, useServerPermission, type FileRowSlotData } from '@pterodactyl/sdk';
+import {
+    DropdownMenuItem,
+    bytesToString,
+    httpErrorToHuman,
+    toast,
+    useServerPermission,
+    type FileRowSlotData,
+} from '@pterodactyl/sdk';
 import { requestDownload, waitForTransfer } from './api';
 import { iconUrl, isEnabled } from './config';
 
@@ -11,7 +18,11 @@ function join(directory: string, name: string): string {
 async function download(uuid: string, path: string, name: string) {
     const id = toast.loading(`正在准备 ${name}…`);
     try {
-        const transfer = await waitForTransfer(uuid, await requestDownload(uuid, path));
+        const transfer = await waitForTransfer(uuid, await requestDownload(uuid, path), ({ size, transferred }) => {
+            if (size && transferred !== null) {
+                toast.loading(`正在准备 ${name}… ${bytesToString(transferred)} / ${bytesToString(size)}`, { id });
+            }
+        });
         toast.dismiss(id);
         if (transfer.download_url) {
             window.location.href = transfer.download_url;

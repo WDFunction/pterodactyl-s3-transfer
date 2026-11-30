@@ -11,15 +11,21 @@ which adds the `files/pull-from-s3` and `files/push-to-s3` endpoints.
 ## How it works
 
 **Upload (极速上传):** the browser asks the Panel for a presigned PUT URL and uploads the file
-straight to S3. The Panel then tells Wings to fetch the object with a presigned GET URL and
-write it into the server. When it's done, Wings reports back to the Panel.
+straight to S3. Files over 5 MiB go up as a multipart upload instead: the browser fetches part
+URLs in batches and sends four parts at a time, retrying failed parts. On completion the Panel
+lists the parts (so CORS doesn't need to expose `ETag`), checks the count and size, and assembles
+the object. The Panel then tells Wings to fetch the object with a presigned GET URL and write it
+into the server. When it's done, Wings reports back to the Panel.
 
 **Download (360 高速下载):** the Panel tells Wings to PUT the file to S3. Once Wings reports
 success, the browser gets a link to the object, on the public base URL if one is set or as a
 presigned GET otherwise.
 
-Wings reports the result to `POST /api/remote/file-transfers/{transfer}`, authenticated with
-the node token. The extension registers that route on the Panel's `daemon` middleware.
+Wings reports the result to `POST /api/remote/file-transfers/{transfer}`, and while it works,
+the bytes moved so far to `POST /api/remote/file-transfers/{transfer}/progress` every two
+seconds. Both are authenticated with the node token; the extension registers them on the Panel's
+`daemon` middleware. The file manager shows that progress while the server receives an upload or
+prepares a download.
 
 ## UI
 
@@ -42,7 +48,8 @@ chown -R www-data:www-data extensions public/assets/extensions
 
 Then fill in the settings under **Admin → Extensions → S3 File Transfer**: endpoint, region,
 bucket, access key and secret (stored encrypted), path-style, public base URL and presigned
-URL lifespan. The bucket's CORS rules must allow a `PUT` from the Panel's origin.
+URL lifespan. The bucket's CORS rules must allow a `PUT` from the Panel's origin (parts are PUTs
+too; creating and completing multipart uploads happens server-side).
 
 ### Migrating from the 1.x fork
 
@@ -82,7 +89,9 @@ All routes live under `/api/client/servers/{server}/extensions/s3-transfer`:
 
 | Method | Path | Permission |
 | ------ | ---- | ---------- |
-| `POST` | `/upload` (`filename`, `directory`) | `file.create` |
+| `POST` | `/upload` (`filename`, `directory`, `size`) | `file.create` |
+| `POST` | `/upload/{transfer}/parts` (`parts[]`) | `file.create` |
+| `POST` | `/upload/{transfer}/abort` | `file.create` |
 | `POST` | `/upload/{transfer}/complete` | `file.create` |
 | `POST` | `/download` (`file`) | `file.read-content` |
 | `GET` | `/transfers/{transfer}` | depends on direction |

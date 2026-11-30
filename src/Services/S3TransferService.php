@@ -13,6 +13,11 @@ use S3Transfer\Models\Transfer;
 
 class S3TransferService
 {
+    /** Uploads bigger than this go through multipart. Also the smallest part S3 accepts. */
+    public const MULTIPART_THRESHOLD = 5 * 1024 * 1024;
+
+    private const MAX_PARTS = 10000;
+
     private ExtensionSettingsDefinition $settings;
 
     private ?S3Client $client = null;
@@ -27,7 +32,7 @@ class S3TransferService
         return (bool) $this->settings->get('enabled') && $this->setting('bucket') !== '';
     }
 
-    public function createTransfer(Server $server, int $userId, string $filePath, string $direction): Transfer
+    public function createTransfer(Server $server, int $userId, string $filePath, string $direction, ?int $size = null): Transfer
     {
         $s3Key = sprintf('file-transfers/%s/%s/%s', $server->uuid, Str::uuid(), basename($filePath));
 
@@ -37,6 +42,7 @@ class S3TransferService
             'user_id' => $userId,
             's3_key' => $s3Key,
             'file_path' => $filePath,
+            'size' => $size,
             'direction' => $direction,
             'status' => Transfer::STATUS_PENDING,
         ]);
@@ -46,6 +52,71 @@ class S3TransferService
     public function uploadUrl(string $s3Key): string
     {
         return $this->presign('PutObject', $s3Key);
+    }
+
+    public function partSize(int $size): int
+    {
+        return max(self::MULTIPART_THRESHOLD, (int) ceil($size / self::MAX_PARTS));
+    }
+
+    public function partCount(Transfer $transfer): int
+    {
+        return max(1, (int) ceil(($transfer->size ?? 0) / $this->partSize($transfer->size ?? 0)));
+    }
+
+    /** Starts a multipart upload for the transfer and stores its upload ID. */
+    public function createMultipartUpload(Transfer $transfer): void
+    {
+        $result = $this->client()->createMultipartUpload([
+            'Bucket' => $this->setting('bucket'),
+            'Key' => $transfer->s3_key,
+        ]);
+
+        $transfer->update(['upload_id' => $result['UploadId']]);
+    }
+
+    /** Presigned UploadPart URL the browser sends one part to. */
+    public function partUploadUrl(Transfer $transfer, int $partNumber): string
+    {
+        return $this->presign('UploadPart', $transfer->s3_key, [
+            'UploadId' => $transfer->upload_id,
+            'PartNumber' => $partNumber,
+        ]);
+    }
+
+    /**
+     * Assembles the uploaded parts. The ETags come from ListParts rather than the browser,
+     * so the bucket's CORS rules don't have to expose them. Throws if parts are missing.
+     */
+    public function completeMultipartUpload(Transfer $transfer): void
+    {
+        $params = ['Bucket' => $this->setting('bucket'), 'Key' => $transfer->s3_key, 'UploadId' => $transfer->upload_id];
+
+        $parts = [];
+        $size = 0;
+        foreach ($this->client()->getPaginator('ListParts', $params) as $page) {
+            foreach ($page['Parts'] ?? [] as $part) {
+                $parts[] = ['PartNumber' => (int) $part['PartNumber'], 'ETag' => $part['ETag']];
+                $size += (int) $part['Size'];
+            }
+        }
+
+        if (count($parts) !== $this->partCount($transfer) || $size !== $transfer->size) {
+            throw new \RuntimeException(sprintf('Multipart upload is incomplete: got %d of %d parts, %d of %d bytes.', count($parts), $this->partCount($transfer), $size, $transfer->size));
+        }
+
+        usort($parts, fn (array $a, array $b): int => $a['PartNumber'] <=> $b['PartNumber']);
+
+        $this->client()->completeMultipartUpload([...$params, 'MultipartUpload' => ['Parts' => $parts]]);
+    }
+
+    public function abortMultipartUpload(Transfer $transfer): void
+    {
+        $this->client()->abortMultipartUpload([
+            'Bucket' => $this->setting('bucket'),
+            'Key' => $transfer->s3_key,
+            'UploadId' => $transfer->upload_id,
+        ]);
     }
 
     /** Presigned GET URL used by Wings to fetch an uploaded file. */
@@ -94,11 +165,13 @@ class S3TransferService
         ]);
     }
 
-    private function presign(string $command, string $s3Key): string
+    /** @param array<string, mixed> $params */
+    private function presign(string $command, string $s3Key, array $params = []): string
     {
         $cmd = $this->client()->getCommand($command, [
             'Bucket' => $this->setting('bucket'),
             'Key' => $s3Key,
+            ...$params,
         ]);
 
         $expires = CarbonImmutable::now()->addMinutes((int) $this->settings->get('url_lifespan'));

@@ -13,6 +13,9 @@ use Pterodactyl\Models\Server;
  * @property int $user_id
  * @property string $s3_key
  * @property string $file_path
+ * @property int|null $size
+ * @property string|null $upload_id
+ * @property int|null $transferred
  * @property string $direction
  * @property string $status
  * @property string|null $error
@@ -36,6 +39,8 @@ class Transfer extends Model
     protected $casts = [
         'server_id' => 'int',
         'user_id' => 'int',
+        'size' => 'int',
+        'transferred' => 'int',
         'completed_at' => 'datetime',
     ];
 
