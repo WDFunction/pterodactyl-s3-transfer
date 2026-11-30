@@ -1,0 +1,11 @@
+{
+    "description": "Upload and download server files through S3 presigned URLs.",
+    "autoload": {
+        "psr-4": {
+            "S3Transfer\\": "src/"
+        }
+    },
+    "config": {
+        "autoloader-suffix": "S3TransferExtension"
+    }
+}
